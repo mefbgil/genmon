@@ -16,6 +16,7 @@ done
 # recursively chown NFS data or change the effective runtime identity here.
 echo "Genmon upstream revision: $(cat /app/upstream-revision)"
 echo "Native MQTT retry patch: $(cat /app/mqtt-patch-enabled)"
+echo "Native MQTT patch targets: $(paste -sd, /app/mqtt-patch-targets)"
 stop() {
     trap '' TERM INT
     "$PY" "$LOADER" -x -c "$CONF" || true

@@ -9,7 +9,7 @@ Build a local image directly from [jgyates/genmon](https://github.com/jgyates/ge
 | Portainer stack variable | Default | Purpose |
 |---|---|---|
 | `GENMON_REF` | `master` | Upstream branch, tag, or full commit SHA. |
-| `GENMON_MQTT_PATCH` | `1` | Native startup/reconnect patch; set `0` only to build an unpatched revision explicitly. |
+| `GENMON_MQTT_PATCH` | `1` | Native startup/reconnect patches for both MQTT publishers; set `0` only to build an unpatched revision explicitly. |
 | `GENMON_NFS_HOST` | Required in production only | Existing NFS server hostname, supplied privately in Portainer. |
 
 The build fetches the requested upstream Git ref, checks out its resolved commit and records the reference/SHA at `/app/upstream-ref` and `/app/upstream-revision`. Every Compose deploy requests a local build using `pull_policy: build` and `no_cache: true`. Updating on demand means **Pull and redeploy** the Git-backed stack; inspect the build logs and resolved SHA. Merely restarting the old container does not rebuild. To pin a known source use a full commit SHA; the inspected baseline was upstream 2.0.7, `32edc32060b54eef0e25c610cdb90286a103597f` (2026-12-27). Source pinning alone does not pin the base image or transitive pip packages; this is not bit-for-bit reproducibility. Save the exact tested image locally before updating.
@@ -59,19 +59,19 @@ This checks source syntax, required imports, pip consistency, native MQTT patch 
 
 The upstream `addon/genmqtt.py` on the inspected revision calls synchronous `connect()` inside initialization and exits on failure, before starting Paho's network loop. Paho 1.6.1 (upstream requirements) already retries established connection loss with exponential backoff. Its threaded loop also retries the **first** connection if initialized with `connect_async()`.
 
-Rather than gate the entire monitoring container on TCP reachability, the wrapper makes a narrow, build-time patch of the upstream MQTT add-on:
+The Home Assistant discovery add-on, `addon/genhomeassistant.py`, has the same synchronous initial connection failure and also records cached values before checking whether MQTT accepted them. Rather than gate the whole monitoring container on TCP reachability, the wrapper applies narrow, build-time patches to **both** `genmqtt.py` and `genhomeassistant.py`:
 
-- Switch to `connect_async()`; keep the upstream 1–120 second reconnect backoff and start the network loop after the polling object exists.
+- Switch to `connect_async()`; use a 1–120 second reconnect backoff and keep the network loop startup after polling initialization. The HA add-on logs failed attempts while retrying.
 - Do not mark failed/disconnected publishes as sent; retry values during subsequent normal polls.
-- On successful CONNACK, trigger full telemetry refresh in the polling thread and preserve upstream subscriptions/status behavior. Reject unsuccessful CONNACK without claiming Online.
+- On successful CONNACK, trigger full telemetry refresh in the polling thread and preserve upstream subscriptions/status behavior. Reject unsuccessful CONNACK without claiming Online. The HA add-on waits for its normal discovery attempt before permitting telemetry processing, then clears its cache in the polling thread; periodic discovery retries when enabled and MQTT is ready.
 - Preserve existing broker credentials, TLS, topic configuration and upstream retained-command protection. Never change the command handler or send a generator command.
-- Fail the build if exact patch anchors or retained-command protection are absent. This avoids silently building an incompatible patch when master evolves. Pin the reviewed SHA, review/update the patch, or explicitly build with patch disabled. No retry guarantee for incorrect credentials or permanent misconfiguration. The patch targets `genmqtt.py` only, not other MQTT add-ons.
+- Fail the build if exact patch anchors or retained-command protection are absent. This avoids silently building an incompatible patch when master evolves. Pin the reviewed SHA, review/update the patch, or explicitly build with patch disabled. No retry guarantee for incorrect credentials or permanent misconfiguration. Both publishers must patch successfully; other MQTT add-ons (e.g. genmqttin) are not modified. The image records the patched filenames in `/app/mqtt-patch-targets` and displays them on startup.
 
 MQTT is still asynchronous, QoS/retain choices remain upstream/user-controlled and no claim of lossless delivery is made. A full refresh repopulates values after reconnect, including when normal periodic flush is disabled.
 
 ## Development / testing
 
-With Python 3 and PyYAML, run `python -m unittest discover -s tests -p test_compose.py -v`. For source-level patch tests, download/checkout the inspected upstream revision into a separate directory and set `GENMON_TEST_SOURCE` to its `addon/genmqtt.py` path. Then run `python -m unittest discover -s tests -p test_mqtt_patch.py -v`. With Paho 1.6.1 installed, run `python -m unittest discover -s tests -p test_paho_reconnect.py -v`. No test requires production data or a generator.
+With Python 3 and PyYAML, run `python -m unittest discover -s tests -p test_compose.py -v`. For source-level patch tests, download/checkout the inspected upstream revision into a separate directory and set `GENMON_TEST_SOURCE` to its `addon/genmqtt.py` path. Then run `python -m unittest discover -s tests -p test_mqtt_patch.py -v`. For the HA patch, set `GENMON_HA_TEST_SOURCE` to upstream `addon/genhomeassistant.py` and run `python -m unittest discover -s tests -p test_homeassistant_patch.py -v`. With Paho 1.6.1 installed, the HA suite also tests actual patched callbacks and real Paho against a loopback broker, with all generator/discovery I/O mocked. With Paho 1.6.1 installed, run `python -m unittest discover -s tests -p test_paho_reconnect.py -v`. No test requires production data or a generator.
 
 ## License and attribution
 

@@ -13,10 +13,13 @@ RUN git init && git remote add origin https://github.com/jgyates/genmon.git \
     && git checkout --detach FETCH_HEAD \
     && git rev-parse HEAD > /app/upstream-revision \
     && printf '%s\n' "$GENMON_REF" > /app/upstream-ref
-COPY scripts/patch_mqtt.py /app/wrapper/patch_mqtt.py
+COPY scripts/patch_mqtt.py scripts/patch_homeassistant.py /app/wrapper/
 RUN case "$GENMON_MQTT_PATCH" in \
-      1) python /app/wrapper/patch_mqtt.py /app/genmon/addon/genmqtt.py ;; \
-      0) echo 'WARNING: native MQTT initial retry patch DISABLED' ;; \
+      1) python /app/wrapper/patch_mqtt.py /app/genmon/addon/genmqtt.py \
+         && python /app/wrapper/patch_homeassistant.py /app/genmon/addon/genhomeassistant.py \
+         && printf '%s\n' genmqtt.py genhomeassistant.py > /app/mqtt-patch-targets ;; \
+      0) echo 'WARNING: native MQTT initial retry patches DISABLED' \
+         && printf '%s\n' none > /app/mqtt-patch-targets ;; \
       *) echo 'GENMON_MQTT_PATCH must be 0 or 1' >&2; exit 1 ;; \
     esac \
     && printf '%s\n' "$GENMON_MQTT_PATCH" > /app/mqtt-patch-enabled
