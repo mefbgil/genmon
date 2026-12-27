@@ -1,0 +1,36 @@
+name: Isolated image validation
+on:
+  push:
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - compose.production.yaml
+      - scripts/**
+      - tests/**
+      - .github/workflows/diagnostic.yml
+  workflow_dispatch:
+    inputs:
+      genmon_ref:
+        description: Upstream branch, tag or commit SHA
+        required: false
+        default: '32edc32060b54eef0e25c610cdb90286a103597f'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GENMON_REF: ${{ inputs.genmon_ref || '32edc32060b54eef0e25c610cdb90286a103597f' }}
+      GENMON_NFS_HOST: nas.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate both Compose documents (no production deployment)
+        run: |
+          docker compose -f compose.yaml config -q
+          docker compose -f compose.production.yaml config -q
+      - name: Build and run disconnected diagnostic
+        run: docker compose -f compose.yaml up --build --abort-on-container-exit --exit-code-from genmon-diagnostic
+      - name: Remove diagnostic resources
+        if: always()
+        run: docker compose -f compose.yaml down
