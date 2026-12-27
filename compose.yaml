@@ -1,0 +1,15 @@
+# Build and run isolated diagnostics; never starts genmon or genloader.
+services:
+  genmon-diagnostic:
+    image: genmon:diagnostic
+    build:
+      context: .
+      dockerfile: Dockerfile
+      no_cache: true
+      args:
+        GENMON_REF: ${GENMON_REF:-master}
+        GENMON_MQTT_PATCH: ${GENMON_MQTT_PATCH:-1}
+    pull_policy: build
+    network_mode: none
+    restart: "no"
+    command: ["/app/genmon/genenv/bin/python", "/app/wrapper/tests/diagnostic.py"]

@@ -1,0 +1,42 @@
+services:
+  genmon:
+    hostname: genmon
+    container_name: genmon
+    image: genmon:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      no_cache: true
+      args:
+        GENMON_REF: ${GENMON_REF:-master}
+        GENMON_MQTT_PATCH: ${GENMON_MQTT_PATCH:-1}
+    pull_policy: build
+    network_mode: bridge
+    environment:
+      PUID: "1024"
+      PGID: "100"
+      TZ: America/New_York
+    volumes:
+      - type: volume
+        source: nas_docker
+        target: /var/log
+        volume:
+          subpath: genmon/log
+      - type: volume
+        source: nas_docker
+        target: /etc/genmon
+        volume:
+          subpath: genmon/genmon
+    ports:
+      - "38443:443"
+      - "38000:8000"
+      - "39083:9083"
+    restart: unless-stopped
+    stop_grace_period: 90s
+volumes:
+  nas_docker:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=${GENMON_NFS_HOST:?Set GENMON_NFS_HOST in the stack environment},nfsvers=4.1,rw,hard,noatime,rsize=1048576,wsize=1048576,timeo=600,retrans=2,proto=tcp
+      device: ":/volume1/docker"
